@@ -1,0 +1,39 @@
+﻿# Multi-agent local context (not in VCS)
+.ai/
+
+# Dependencies
+node_modules/
+
+# Expo & Metro
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.kotlin/
+
+# Native generated directories (generated via `expo prebuild`)
+android/
+ios/
+
+# Keystores, signing keys, and native secrets
+*.orig.*
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Environment files
+.env*
+!.env.example
+
+# Testing & coverage
+coverage/
+
+# Logs & OS metadata
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
