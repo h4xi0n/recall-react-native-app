@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import Database from 'better-sqlite3';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { createMemory } from '@db/repositories/memoryRepository';
 import type { MemoryRow } from '@db/schema';
@@ -10,7 +10,7 @@ const INITIAL_SQL_PATH = path.resolve(
   '../migrations/0001_initial.sql',
 );
 
-function normalizeParams(params?: unknown): SQLInputValue[] {
+function normalizeParams(params?: unknown): unknown[] {
   if (!Array.isArray(params)) {
     return [];
   }
@@ -21,12 +21,12 @@ function normalizeParams(params?: unknown): SQLInputValue[] {
     if (typeof value === 'boolean') {
       return value ? 1 : 0;
     }
-    return value as SQLInputValue;
+    return value;
   });
 }
 
 export function createTestDb(): SQLiteDatabase {
-  const nativeDb = new DatabaseSync(':memory:');
+  const nativeDb = new Database(':memory:');
   nativeDb.exec('PRAGMA foreign_keys = ON;');
 
   const migrationSql = fs.readFileSync(INITIAL_SQL_PATH, 'utf8');
@@ -108,7 +108,9 @@ export function createTestDb(): SQLiteDatabase {
       return {
         executeSync: (params?: unknown[]) => {
           const bound = normalizeParams(params);
-          stmt.setReturnArrays(false);
+          if (stmt.reader) {
+            stmt.raw(false);
+          }
           const upper = source.trimStart().toUpperCase();
           const isSelect =
             upper.startsWith('SELECT') ||
@@ -136,9 +138,13 @@ export function createTestDb(): SQLiteDatabase {
         },
         executeForRawResultSync: (params?: unknown[]) => {
           const bound = normalizeParams(params);
-          stmt.setReturnArrays(true);
+          if (!stmt.reader) {
+            stmt.run(...bound);
+            return { getAllSync: () => [] };
+          }
+          stmt.raw(true);
           const rows = stmt.all(...bound);
-          stmt.setReturnArrays(false);
+          stmt.raw(false);
           return {
             getAllSync: () => rows,
           };
