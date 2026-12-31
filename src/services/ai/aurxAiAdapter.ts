@@ -10,7 +10,7 @@ import {
   type DocumentUploadResult,
   type HealthStatus,
 } from './schemas';
-import { redactPiiAndCredentials } from './securityGuardrails';
+import { redactPiiAndCredentials, wrapUntrustedDocument } from './securityGuardrails';
 import { parseSseStream } from './sseParser';
 import type { CaptureExtractionInput, IAiService, SSEEvent } from './types';
 
@@ -175,7 +175,7 @@ export class AurxAiAdapter implements IAiService {
     signal?: AbortSignal,
   ): Promise<DocumentUploadResult> {
     const validated = DocumentUploadInputSchema.parse(doc);
-    const { redacted } = redactPiiAndCredentials(validated.content);
+    const { wrapped } = wrapUntrustedDocument(validated.content);
 
     const { signal: mergedSignal, cleanup } = mergeAbortSignals(signal, this.timeoutMs);
     try {
@@ -184,7 +184,7 @@ export class AurxAiAdapter implements IAiService {
         headers: this.buildHeaders(),
         body: JSON.stringify({
           ...validated,
-          content: redacted,
+          content: wrapped,
           projectId: validated.projectId ?? this.projectId ?? undefined,
         }),
         signal: mergedSignal,

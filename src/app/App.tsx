@@ -9,27 +9,44 @@ import { ThemeProvider } from '@core/theme/ThemeContext';
 import { migrateDbIfNeeded } from '@db/client';
 import { store } from '@store/index';
 import { useAppBootstrap } from './bootstrap/useAppBootstrap';
+import { ErrorBoundary, ErrorFallbackView } from './ErrorBoundary';
 import { RootNavigator } from './navigation/RootNavigator';
 
-function BootstrapShell(): React.JSX.Element {
-  useAppBootstrap();
+export function BootstrapShell(): React.JSX.Element {
+  const { bootstrapError, retry } = useAppBootstrap();
+
+  if (bootstrapError) {
+    return (
+      <ErrorFallbackView
+        title="Unable to start Recall AI"
+        message={bootstrapError}
+        retryLabel="Retry"
+        onRetry={retry}
+        testID="bootstrap-error-fallback"
+        retryTestID="bootstrap-error-retry"
+      />
+    );
+  }
+
   return <RootNavigator />;
 }
 
 export function App(): React.JSX.Element {
   return (
-    <GestureHandlerRootView style={styles.root}>
-      <SafeAreaProvider>
-        <ReduxProvider store={store}>
-          <SQLiteProvider databaseName="recall.db" onInit={migrateDbIfNeeded}>
-            <ThemeProvider>
-              <StatusBar style="light" />
-              <BootstrapShell />
-            </ThemeProvider>
-          </SQLiteProvider>
-        </ReduxProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <ErrorBoundary>
+      <GestureHandlerRootView style={styles.root}>
+        <SafeAreaProvider>
+          <ReduxProvider store={store}>
+            <SQLiteProvider databaseName="recall.db" onInit={migrateDbIfNeeded}>
+              <ThemeProvider>
+                <StatusBar style="light" />
+                <BootstrapShell />
+              </ThemeProvider>
+            </SQLiteProvider>
+          </ReduxProvider>
+        </SafeAreaProvider>
+      </GestureHandlerRootView>
+    </ErrorBoundary>
   );
 }
 

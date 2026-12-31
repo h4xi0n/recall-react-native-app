@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useSQLiteContext } from 'expo-sqlite';
 import { getOutboxCounts } from '@db/repositories/outboxRepository';
 import { createAiService } from '@services/ai/aiServiceFactory';
@@ -32,6 +32,7 @@ import { startNetInfoSyncListener } from './NetInfoSyncListener';
 export interface AppBootstrapState {
   readonly isReady: boolean;
   readonly bootstrapError: string | null;
+  readonly retry: () => void;
 }
 
 export function useAppBootstrap(): AppBootstrapState {
@@ -39,6 +40,13 @@ export function useAppBootstrap(): AppBootstrapState {
   const dispatch = useAppDispatch();
   const [isReady, setIsReady] = useState(false);
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+
+  const retry = useCallback(() => {
+    setBootstrapError(null);
+    setIsReady(false);
+    setRetryCount((count) => count + 1);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;
@@ -131,7 +139,7 @@ export function useAppBootstrap(): AppBootstrapState {
       registerActiveOutboxProcessor(null);
       stopSyncListener?.();
     };
-  }, [db, dispatch]);
+  }, [db, dispatch, retryCount]);
 
-  return { isReady, bootstrapError };
+  return { isReady, bootstrapError, retry };
 }

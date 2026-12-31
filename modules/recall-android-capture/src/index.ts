@@ -1,4 +1,5 @@
-import { NativeEventEmitter, NativeModules, Platform } from 'react-native';
+import { requireOptionalNativeModule, type EventSubscription } from 'expo-modules-core';
+import { Platform } from 'react-native';
 import { z } from 'zod';
 import type { CaptureMode } from '../../../src/store/slices/captureSlice';
 
@@ -49,6 +50,10 @@ export interface ShareIntentSubscription {
 
 interface NativeRecallCaptureModule {
   consumeInitialShareIntent?: () => Promise<unknown>;
+  addListener?: (
+    eventName: typeof SHARE_INTENT_EVENT,
+    listener: (payload: unknown) => void,
+  ) => EventSubscription;
 }
 
 const SHARE_INTENT_EVENT = 'onShareIntentReceived';
@@ -57,10 +62,7 @@ function getNativeModule(): NativeRecallCaptureModule | null {
   if (Platform.OS !== 'android') {
     return null;
   }
-  const mod = (NativeModules as Record<string, unknown>).RecallCaptureModule as
-    | NativeRecallCaptureModule
-    | undefined;
-  return mod ?? null;
+  return requireOptionalNativeModule<NativeRecallCaptureModule>('RecallCaptureModule');
 }
 
 /** Safely parses and validates a raw native share-intent payload; returns `null` if invalid. */
@@ -110,12 +112,11 @@ export function addShareIntentListener(
   listener: (payload: ShareIntentPayload) => void,
 ): ShareIntentSubscription {
   const nativeMod = getNativeModule();
-  if (!nativeMod) {
+  if (!nativeMod || typeof nativeMod.addListener !== 'function') {
     return { remove: () => undefined };
   }
 
-  const emitter = new NativeEventEmitter(nativeMod as never);
-  const subscription = emitter.addListener(SHARE_INTENT_EVENT, (raw: unknown) => {
+  const subscription = nativeMod.addListener(SHARE_INTENT_EVENT, (raw: unknown) => {
     const validated = parseShareIntentPayload(raw);
     if (validated) {
       listener(validated);

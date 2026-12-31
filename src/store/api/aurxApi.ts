@@ -9,7 +9,7 @@ import {
   type DocumentUploadResult,
   type HealthStatus,
 } from '@services/ai/schemas';
-import { redactPiiAndCredentials } from '@services/ai/securityGuardrails';
+import { wrapUntrustedDocument } from '@services/ai/securityGuardrails';
 import { getCredentials } from '@services/storage/secureCredentials';
 
 export interface AurxBaseQueryArgs {
@@ -123,7 +123,7 @@ export const aurxApi = createApi({
         method: 'POST',
         body: {
           ...doc,
-          content: redactPiiAndCredentials(doc.content).redacted,
+          content: wrapUntrustedDocument(doc.content).wrapped,
         },
       }),
       transformResponse: (raw: unknown) => DocumentUploadResultSchema.parse(raw),

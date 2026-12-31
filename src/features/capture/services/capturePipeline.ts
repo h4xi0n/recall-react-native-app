@@ -1,5 +1,5 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { buildIdempotencyKey } from '@core/utils/hash';
+import { buildIdempotencyKey, sha256String } from '@core/utils/hash';
 import { generateUuidV4 } from '@core/utils/uuid';
 import { getDrizzleDb } from '@db/client';
 import type {
@@ -155,6 +155,10 @@ export async function saveCaptureToLocalPipeline(
 
   const initialStatus: CaptureProcessingStatus = 'pending';
 
+  const sha256Checksum =
+    persistedMedia?.sha256Checksum ??
+    (trimmedText ? await sha256String(trimmedText) : null);
+
   const captureRow: CaptureRow = {
     id: captureId,
     kind: input.kind,
@@ -162,7 +166,7 @@ export async function saveCaptureToLocalPipeline(
     localFileUri: persistedMedia?.uri ?? null,
     mimeType: persistedMedia?.mimeType ?? input.mimeType ?? null,
     fileSizeBytes: persistedMedia?.sizeBytes ?? null,
-    sha256Checksum: persistedMedia?.sha256Checksum ?? null,
+    sha256Checksum,
     aurxDocumentId: null,
     processingStatus: initialStatus,
     errorMessage: null,

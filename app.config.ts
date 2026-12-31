@@ -12,9 +12,12 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     supportsTablet: true,
     bundleIdentifier: 'com.recallai.app',
+    buildNumber: '1',
   },
   android: {
     package: 'com.recallai.app',
+    versionCode: 1,
+    allowBackup: false,
     adaptiveIcon: {
       backgroundColor: '#0D0E12',
     },

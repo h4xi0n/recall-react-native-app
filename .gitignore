@@ -12,7 +12,7 @@ expo-env.d.ts
 .kotlin/
 
 # Native generated directories (generated via `expo prebuild`)
-android/
+/android/
 ios/
 
 # Keystores, signing keys, and native secrets

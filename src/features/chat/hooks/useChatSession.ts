@@ -20,7 +20,12 @@ import {
   type AgentStepType,
   type EpistemicTier,
 } from '@db/repositories/chatRepository';
-import { verifyExpense } from '@db/repositories/extractionRepository';
+import {
+  createEvent,
+  getReminderById,
+  updateReminder,
+  verifyExpense,
+} from '@db/repositories/extractionRepository';
 import { searchMemoriesFts } from '@db/repositories/memoryRepository';
 import { enqueueOutbox } from '@db/repositories/outboxRepository';
 import type {
@@ -35,6 +40,10 @@ import type {
   IAiService,
   SseCitationItem,
 } from '@services/ai/types';
+import {
+  scheduleLocalReminderNotification,
+  type NotificationScheduleOutcome,
+} from '@features/reminders/hooks/useRemindersAndEvents';
 import { getCredentials } from '@services/storage/secureCredentials';
 import { useAppDispatch, useAppSelector } from '@store/index';
 import {
@@ -87,7 +96,8 @@ export function shouldRequireExplicitHitl(
   if (
     actionType === 'upload_aurx_doc' ||
     actionType === 'delete_aurx_doc' ||
-    actionType === 'schedule_reminder_notification'
+    actionType === 'schedule_reminder_notification' ||
+    actionType === 'create_calendar_event'
   ) {
     return true;
   }
@@ -110,7 +120,8 @@ export function createHitlApprovalCard(params: {
     params.actionType === 'delete_aurx_doc'
       ? 'high'
       : params.actionType === 'upload_aurx_doc' ||
-          params.actionType === 'schedule_reminder_notification'
+          params.actionType === 'schedule_reminder_notification' ||
+          params.actionType === 'create_calendar_event'
         ? 'medium'
         : 'low';
 
@@ -254,6 +265,7 @@ export async function executeChatTurnWithRouting(params: {
     if (sawRetrievalEmpty && aiService.mode === 'aurx' && citations.length === 0) {
       const fallback = await runOfflineFtsFallback(db, message);
       if (fallback.citations.length > 0) {
+        onToken?.(fallback.content);
         return {
           content: fallback.content,
           citations: fallback.citations,
@@ -294,6 +306,112 @@ export async function executeChatTurnWithRouting(params: {
   }
 }
 
+/** Executes the concrete local or outbox side effect for an approved `HitlApprovalCard`. */
+export async function executeHitlApproval(params: {
+  readonly db: SQLiteDatabase;
+  readonly card: HitlApprovalCard;
+  readonly editedFields?: Record<string, string>;
+  readonly scheduleNotification?: (
+    reminderId: string,
+    title: string,
+    dueAtMs: number,
+  ) => Promise<NotificationScheduleOutcome>;
+}): Promise<void> {
+  const {
+    db,
+    card,
+    editedFields,
+    scheduleNotification = scheduleLocalReminderNotification,
+  } = params;
+
+  const getFieldValue = (key: string): string | undefined => {
+    const edited = editedFields?.[key];
+    if (typeof edited === 'string' && edited.trim().length > 0) {
+      return edited.trim();
+    }
+    const previewField = card.payload_preview.fields.find((f) => f.key === key);
+    const previewValue = previewField?.value.trim();
+    return previewValue && previewValue.length > 0 ? previewValue : undefined;
+  };
+
+  if (card.action_type === 'verify_expense') {
+    verifyExpense(db, card.target_entity_id, {
+      merchant: editedFields?.merchant,
+    });
+    return;
+  }
+
+  if (card.action_type === 'upload_aurx_doc') {
+    await enqueueOutbox(db, {
+      operationType: 'upload_aurx_doc',
+      entityTable: 'memories',
+      entityId: card.target_entity_id,
+      payload: { memoryId: card.target_entity_id },
+    });
+    return;
+  }
+
+  if (card.action_type === 'delete_aurx_doc') {
+    await enqueueOutbox(db, {
+      operationType: 'delete_aurx_doc',
+      entityTable: 'memories',
+      entityId: card.target_entity_id,
+      payload: { aurxDocumentId: card.target_entity_id },
+    });
+    return;
+  }
+
+  if (card.action_type === 'schedule_reminder_notification') {
+    const existingReminder = getReminderById(db, card.target_entity_id);
+    const title = getFieldValue('title') ?? existingReminder?.title ?? card.title;
+    const rawDueAt = getFieldValue('dueAt');
+    const parsedDueAt = rawDueAt ? Date.parse(rawDueAt) : Number.NaN;
+    const dueAtMs = Number.isFinite(parsedDueAt)
+      ? parsedDueAt
+      : (existingReminder?.dueAt ?? Date.now() + 60 * 60 * 1000);
+
+    const outcome = await scheduleNotification(
+      card.target_entity_id,
+      title,
+      dueAtMs,
+    );
+    if (outcome.status === 'denied') {
+      throw new Error('Notification permission denied by the operating system.');
+    }
+
+    if (existingReminder && outcome.notificationId) {
+      updateReminder(db, existingReminder.id, {
+        title,
+        dueAt: dueAtMs,
+        localNotificationId: outcome.notificationId,
+      });
+    }
+    return;
+  }
+
+  if (card.action_type === 'create_calendar_event') {
+    const title = getFieldValue('title') ?? card.title;
+    const rawStartAt = getFieldValue('startAt');
+    const parsedStartAt = rawStartAt ? Date.parse(rawStartAt) : Number.NaN;
+    if (!Number.isFinite(parsedStartAt)) {
+      throw new Error('A valid event start date/time is required.');
+    }
+
+    const rawEndAt = getFieldValue('endAt');
+    const parsedEndAt = rawEndAt ? Date.parse(rawEndAt) : Number.NaN;
+    const endAt = Number.isFinite(parsedEndAt) ? parsedEndAt : null;
+    const location = getFieldValue('location') ?? null;
+
+    createEvent(db, {
+      memoryId: card.target_entity_id,
+      title,
+      location,
+      startAt: parsedStartAt,
+      endAt,
+    });
+  }
+}
+
 /** Manages grounded AI chat sessions, SSE streaming, SQLite persistence, and HITL card approvals. */
 export function useChatSession(options: UseChatSessionOptions = {}): {
   readonly state: AsyncState<ChatSessionData>;
@@ -305,6 +423,7 @@ export function useChatSession(options: UseChatSessionOptions = {}): {
   readonly stopStreaming: () => void;
   readonly selectSession: (sessionId: string) => Promise<void>;
   readonly startNewSession: () => Promise<void>;
+  readonly enqueueHitlCard: (card: HitlApprovalCard) => void;
   readonly approveHitlCard: (
     approvalId: string,
     editedFields?: Record<string, string>,
@@ -515,32 +634,33 @@ export function useChatSession(options: UseChatSessionOptions = {}): {
     [auth.mode, chat.activeSessionId, db, dispatch, loadSessionData, sync.isOnline],
   );
 
+  const enqueueHitlCard = useCallback((card: HitlApprovalCard) => {
+    if (
+      !card.requires_explicit_confirm &&
+      !shouldRequireExplicitHitl(card.action_type)
+    ) {
+      return;
+    }
+
+    setHitlCards((prev) => {
+      if (prev.some((item) => item.card.approval_id === card.approval_id)) {
+        return prev;
+      }
+      return [...prev, { card, status: 'pending', errorMessage: null }];
+    });
+  }, []);
+
   const approveHitlCard = useCallback(
     async (approvalId: string, editedFields?: Record<string, string>) => {
       const target = hitlCards.find((item) => item.card.approval_id === approvalId);
       if (!target) return;
 
       try {
-        const { card } = target;
-        if (card.action_type === 'verify_expense') {
-          verifyExpense(db, card.target_entity_id, {
-            merchant: editedFields?.merchant,
-          });
-        } else if (card.action_type === 'upload_aurx_doc') {
-          await enqueueOutbox(db, {
-            operationType: 'upload_aurx_doc',
-            entityTable: 'memories',
-            entityId: card.target_entity_id,
-            payload: { memoryId: card.target_entity_id },
-          });
-        } else if (card.action_type === 'delete_aurx_doc') {
-          await enqueueOutbox(db, {
-            operationType: 'delete_aurx_doc',
-            entityTable: 'memories',
-            entityId: card.target_entity_id,
-            payload: { aurxDocumentId: card.target_entity_id },
-          });
-        }
+        await executeHitlApproval({
+          db,
+          card: target.card,
+          editedFields,
+        });
 
         setHitlCards((prev) =>
           prev.map((item) =>
@@ -583,6 +703,7 @@ export function useChatSession(options: UseChatSessionOptions = {}): {
     stopStreaming,
     selectSession,
     startNewSession,
+    enqueueHitlCard,
     approveHitlCard,
     dismissHitlCard,
     refresh: () => loadSessionData(chat.activeSessionId),
