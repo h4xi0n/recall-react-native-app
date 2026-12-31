@@ -35,7 +35,6 @@ jobs:
 
   android-build:
     name: Android Prebuild & Gradle Assemble
-    if: github.event_name == 'workflow_dispatch'
     needs: verify
     runs-on: ubuntu-latest
     steps:

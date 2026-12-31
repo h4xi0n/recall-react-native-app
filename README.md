@@ -51,7 +51,7 @@ Recall AI enforces a **Local-First Source of Truth** and a strict **Transport Ad
 │   │   ├── storage/                  # SecureStore credentials, kv-store prefs, managed mediaFileStore
 │   │   └── sync/                     # Outbox processor & NetInfo sync dispatcher
 │   └── store/                        # Redux Toolkit store, slices, and aurxApi RTK Query slice
-└── .github/workflows/ci.yml          # Typecheck + Jest on push/PR; manual Android Gradle build
+└── .github/workflows/ci.yml          # Typecheck + Jest and Android Gradle build on push/PR/dispatch
 ```
 
 ---
@@ -123,7 +123,7 @@ Current `REL-01` verification status:
 
 `.github/workflows/ci.yml` runs on every push and pull request to `main` (and `workflow_dispatch`):
 - `verify`: `npm ci` → `npx tsc --noEmit` → `npx jest --runInBand`
-- `android-build` (`if: github.event_name == 'workflow_dispatch'`): `npx expo prebuild --platform android --non-interactive` → `./gradlew assembleRelease` with APK artifact upload. All 6 GitHub Actions references are pinned to 40-character commit SHAs with zero hardcoded secrets.
+- `android-build` (runs automatically after `verify` on every `push` to `main`, `pull_request` to `main`, and `workflow_dispatch`): `npx expo prebuild --platform android --non-interactive` → `./gradlew assembleRelease` with APK artifact upload. All 6 GitHub Actions references are pinned to 40-character commit SHAs with zero hardcoded secrets.
 - `.gitignore` anchors root prebuild output to `/android/` so `modules/recall-android-capture/android/` stays tracked in Git.
 
 ---
